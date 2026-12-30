@@ -7,14 +7,8 @@ data class Vec3(
     var y: Double = 0.0,
     var z: Double = 0.0
 ) {
-    fun copyOf(): Vec3 = Vec3(x, y, z)
-
     fun set(nx: Double, ny: Double, nz: Double) {
         x = nx; y = ny; z = nz
-    }
-
-    fun set(other: Vec3) {
-        x = other.x; y = other.y; z = other.z
     }
 
     operator fun plus(o: Vec3): Vec3 = Vec3(x + o.x, y + o.y, z + o.z)
@@ -30,12 +24,6 @@ data class Vec3(
         x += o.x * s; y += o.y * s; z += o.z * s
     }
 
-    fun scaleAssign(s: Double) {
-        x *= s; y *= s; z *= s
-    }
-
-    fun dot(o: Vec3): Double = x * o.x + y * o.y + z * o.z
-
     fun cross(o: Vec3): Vec3 = Vec3(
         y * o.z - z * o.y,
         z * o.x - x * o.z,
@@ -45,9 +33,4 @@ data class Vec3(
     fun lenSq(): Double = x * x + y * y + z * z
     fun len(): Double = sqrt(lenSq())
     fun len2D(): Double = sqrt(x * x + y * y)
-
-    fun normalized(): Vec3 {
-        val l = len()
-        return if (l > 1e-12) Vec3(x / l, y / l, z / l) else Vec3()
-    }
 }

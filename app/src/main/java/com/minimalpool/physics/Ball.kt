@@ -13,14 +13,10 @@ data class Ball(
     val isSolid: Boolean = true,
     val pos: Vec3 = Vec3(),
     val vel: Vec3 = Vec3(),
-    val omega: Vec3 = Vec3(), // 3D angular velocity (rad/s): wx, wy = roll/draw/follow; wz = English
+    val omega: Vec3 = Vec3(),
     var isPocketed: Boolean = false,
     var state: MotionState = MotionState.STATIONARY
 ) {
-    /**
-     * Relative velocity of the ball's contact point with the cloth:
-     * u = v + omega x (0, 0, -R) = (vx - R*wy, vy + R*wx, 0)
-     */
     fun contactVelocity(): Vec3 {
         val r = PhysicsConstants.BALL_RADIUS
         return Vec3(
