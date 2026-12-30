@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val appVersionName: String = project.findProperty("appVersionName") as String? ?: "V2.0"
+val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 2
+
 android {
     namespace = "com.minimalpool"
     compileSdk = 34
@@ -11,8 +14,12 @@ android {
         applicationId = "com.minimalpool"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {

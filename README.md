@@ -1,22 +1,11 @@
-# MinimalPool (V1)
+# Minumal pool (V2)
 
-A minimalistic 2D Android pool game powered by a realistic 3D-spin billiards physics engine.
+Minimalistic 2D Android pool game with 3D-spin billiards physics, portrait & landscape support, persistent table state, and automatic GitHub Releases updates.
 
-## Physics Highlights
-- **Full 3D Angular Velocity (`wx, wy, wz`)** on a 2D table plane.
-- **Cue Strike Model**: Eccentric tip-offset impulse supporting English (sidespin), draw (backspin), follow (topspin), and realistic squirt/deflection.
-- **Cloth Friction & State Transitions**: Automatic transitions between sliding, rolling, and pure spinning states with independent vertical spin decay.
-- **Frictional Ball-Ball Collisions**: Implements Collision-Induced Throw (CIT), Spin-Induced Throw (SIT), and 3D spin transfer.
-- **Cushion Physics**: Models rail nose height (`1.4 R`), restitution, and tangential friction for authentic running/check English rebound angles.
-
-## Controls
-- **Aim & Shoot**: Touch behind the cue ball and drag back to aim and set shot power; release to strike.
-- **Spin (English / Draw / Follow)**: Drag the red dot inside the circular cue-ball widget in the bottom-right corner.
-- **Ball in Hand**: After a scratch, drag the cue ball to place it and release.
-- **RACK**: Tap `RACK` in the top-right corner to reset the table.
-
-## Automated GitHub Releases
-Every push to `main` (or manual workflow dispatch) triggers `.github/workflows/build-and-release.yml`, which:
-1. Builds the Android APK using Gradle 8.5 and JDK 17.
-2. Labels the APK with `V1.<run_number>`.
-3. Publishes a new release and uploads the APK to the repository's **Releases** page automatically.
+## What's New in V2
+- **Start Menu**: Displays `"Minumal pool"`, **PLAY**, **EXIT**, and the current app version (adaptive layout for vertical and horizontal orientations).
+- **Full Orientation Support**: Seamlessly rotates both the menu and the pool table between portrait and landscape while keeping the `RACK` button in the top-right and the spin circle in the bottom-right.
+- **Auto-Rack Countdown**: Displays a visible 3-second countdown and automatically re-racks once all 15 object balls are pocketed.
+- **Center Aim Button**: `CENTER` button next to the spin circle resets cue-tip spin back to dead center.
+- **State Persistence**: Locking/unlocking the phone or rotating the screen preserves your exact table state.
+- **GitHub Auto-Updater**: Checks `https://github.com/kloiol/Pool_Andr` Releases on launch and prompts to download & install newer APKs automatically.

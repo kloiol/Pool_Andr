@@ -3,14 +3,49 @@ package com.minimalpool
 import android.os.Bundle
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.minimalpool.ui.PoolTableView
+import com.minimalpool.updater.GitHubUpdater
 
 class MainActivity : AppCompatActivity() {
+
+    private lateinit var poolView: PoolTableView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(PoolTableView(this))
+
+        poolView = PoolTableView(this) {
+            finishAffinity()
+        }
+        setContentView(poolView)
         hideSystemUI()
+
+        // Pressing Back during gameplay returns to Menu without resetting the table
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (GameSession.currentScreen == ScreenMode.GAME) {
+                    GameSession.currentScreen = ScreenMode.MENU
+                    poolView.invalidate()
+                } else {
+                    finishAffinity()
+                }
+            }
+        })
+
+        // Check GitHub Releases for a newer version on app launch
+        GitHubUpdater.checkForUpdate(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        poolView.onHostPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemUI()
+        poolView.onHostResume()
     }
 
     private fun hideSystemUI() {
