@@ -21,19 +21,26 @@ class MainActivity : AppCompatActivity() {
         setContentView(poolView)
         hideSystemUI()
 
-        // Pressing Back during gameplay returns to Menu without resetting the table
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (GameSession.currentScreen == ScreenMode.GAME) {
-                    GameSession.currentScreen = ScreenMode.MENU
-                    poolView.invalidate()
-                } else {
-                    finishAffinity()
+                when (GameSession.currentScreen) {
+                    ScreenMode.GAME -> {
+                        GameSession.currentScreen = ScreenMode.MENU
+                        poolView.invalidate()
+                    }
+                    ScreenMode.BOT_DIFFICULTY -> {
+                        GameSession.currentScreen = ScreenMode.MODE_SELECT
+                        poolView.invalidate()
+                    }
+                    ScreenMode.MODE_SELECT -> {
+                        GameSession.currentScreen = ScreenMode.MENU
+                        poolView.invalidate()
+                    }
+                    ScreenMode.MENU -> finishAffinity()
                 }
             }
         })
 
-        // Check GitHub Releases for a newer version on app launch
         GitHubUpdater.checkForUpdate(this)
     }
 

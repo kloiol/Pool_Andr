@@ -17,6 +17,17 @@ data class Ball(
     var isPocketed: Boolean = false,
     var state: MotionState = MotionState.STATIONARY
 ) {
+    fun deepCopy(): Ball = Ball(
+        id = id,
+        isCueBall = isCueBall,
+        isSolid = isSolid,
+        pos = pos.copyOf(),
+        vel = vel.copyOf(),
+        omega = omega.copyOf(),
+        isPocketed = isPocketed,
+        state = state
+    )
+
     fun contactVelocity(): Vec3 {
         val r = PhysicsConstants.BALL_RADIUS
         return Vec3(

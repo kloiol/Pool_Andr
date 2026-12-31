@@ -44,7 +44,6 @@ object GitHubUpdater {
                 val currentVersion = BuildConfig.VERSION_NAME.trim()
                 if (!isNewerVersion(latestTag, currentVersion)) return@thread
 
-                // Find .apk asset download URL
                 val assets = json.optJSONArray("assets") ?: return@thread
                 var apkUrl: String? = null
                 for (i in 0 until assets.length()) {
@@ -70,14 +69,10 @@ object GitHubUpdater {
                         .show()
                 }
             } catch (_: Exception) {
-                // Fail silently if offline or rate-limited
             }
         }
     }
 
-    /**
-     * Compares version strings like "V2.10" vs "V2.2" or "V1.5" vs "V2.0".
-     */
     private fun isNewerVersion(latest: String, current: String): Boolean {
         val latestParts = parseVersionNumbers(latest)
         val currentParts = parseVersionNumbers(current)
