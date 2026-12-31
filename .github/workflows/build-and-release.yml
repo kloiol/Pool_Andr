@@ -30,13 +30,14 @@ jobs:
       - name: Set Version Variables
         id: vars
         run: |
-          VERSION_TAG="V3.${{ github.run_number }}"
+          VERSION_TAG="V4.${{ github.run_number }}"
+          VERSION_CODE=$((200 + ${{ github.run_number }}))
           APK_NAME="MinimalPool_${VERSION_TAG}.apk"
           echo "version_tag=${VERSION_TAG}" >> $GITHUB_OUTPUT
-          echo "version_code=${{ github.run_number }}" >> $GITHUB_OUTPUT
+          echo "version_code=${VERSION_CODE}" >> $GITHUB_OUTPUT
           echo "apk_name=${APK_NAME}" >> $GITHUB_OUTPUT
 
-      - name: Build Debug APK
+      - name: Build Consistently Signed APK
         run: gradle assembleDebug -PappVersionName="${{ steps.vars.outputs.version_tag }}" -PappVersionCode="${{ steps.vars.outputs.version_code }}" --stacktrace
 
       - name: Rename APK with Version
@@ -49,7 +50,7 @@ jobs:
           name: "MinimalPool ${{ steps.vars.outputs.version_tag }}"
           body: |
             Automated build from commit `${{ github.sha }}`.
-            V3: Mode selection menu, VS Bot (Novice/Medium/Pro AI), Rating Mode with EV-loss analysis & Show Better Move replay, and Basic mode.
+            V4: Rebuilt deterministic Rating AI, Pause menu (inactive during replay), and End-of-Game Move Ranking & Statistics screen.
           files: ${{ steps.vars.outputs.apk_name }}
           draft: false
           prerelease: false
