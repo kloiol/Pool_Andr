@@ -2,6 +2,7 @@ package com.minimalpool
 
 import com.minimalpool.ai.BotDifficulty
 import com.minimalpool.ai.MoveEvaluation
+import com.minimalpool.ai.RecordedMove
 import com.minimalpool.physics.PoolPhysicsEngine
 import com.minimalpool.physics.TableSnapshot
 
@@ -9,7 +10,8 @@ enum class ScreenMode {
     MENU,
     MODE_SELECT,
     BOT_DIFFICULTY,
-    GAME
+    GAME,
+    SUMMARY
 }
 
 enum class GameMode(val label: String) {
@@ -27,17 +29,24 @@ object GameSession {
     var tipOffsetX: Float = 0f
     var tipOffsetY: Float = 0f
 
+    // Pause menu overlay state
+    var isPauseMenuOpen: Boolean = false
+
     // VS Bot state
     var isBotTurn: Boolean = false
     var isBotThinking: Boolean = false
 
-    // Rating Mode state
+    // Rating & Statistics state
     var preShotSnapshot: TableSnapshot? = null
     var postShotSnapshot: TableSnapshot? = null
     var lastEvaluation: MoveEvaluation? = null
     var isEvaluatingMove: Boolean = false
     var isViewingBetterMove: Boolean = false
     var shotInProgress: Boolean = false
+    var lastShotWasPlayer: Boolean = false
+
+    // Recorded player moves for the End-of-Game Summary screen
+    val moveHistory = mutableListOf<RecordedMove>()
 
     fun startNewGame(mode: GameMode, difficulty: BotDifficulty = botDifficulty) {
         gameMode = mode
@@ -45,6 +54,7 @@ object GameSession {
         engine.resetRack()
         tipOffsetX = 0f
         tipOffsetY = 0f
+        isPauseMenuOpen = false
         isBotTurn = false
         isBotThinking = false
         preShotSnapshot = null
@@ -53,6 +63,8 @@ object GameSession {
         isEvaluatingMove = false
         isViewingBetterMove = false
         shotInProgress = false
+        lastShotWasPlayer = false
+        moveHistory.clear()
         currentScreen = ScreenMode.GAME
     }
 }
