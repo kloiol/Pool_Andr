@@ -3,8 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val appVersionName: String = project.findProperty("appVersionName") as String? ?: "V3.0"
-val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 3
+val appVersionName: String = project.findProperty("appVersionName") as String? ?: "V3.1"
+val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 100
 
 android {
     namespace = "com.minimalpool"
@@ -18,13 +18,26 @@ android {
         versionName = appVersionName
     }
 
+    signingConfigs {
+        create("consistent") {
+            storeFile = file("minimalpool.keystore")
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "minimalpool_pass"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "minimalpool"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "minimalpool_pass"
+        }
+    }
+
     buildFeatures {
         buildConfig = true
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("consistent")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("consistent")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
