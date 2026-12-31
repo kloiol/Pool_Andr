@@ -32,5 +32,7 @@ object PhysicsConstants {
     const val VELOCITY_EPS = 0.0025
     const val SPIN_EPS = 0.05
     const val SLIP_EPS = 0.004
+
+    const val FIXED_DT = 1.0 / 60.0
     const val SUBSTEPS = 16
 }

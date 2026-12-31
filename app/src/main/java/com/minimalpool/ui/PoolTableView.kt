@@ -9,7 +9,9 @@ import com.minimalpool.GameMode
 import com.minimalpool.GameSession
 import com.minimalpool.ScreenMode
 import com.minimalpool.ai.BotDifficulty
+import com.minimalpool.ai.MoveRating
 import com.minimalpool.ai.PoolAI
+import com.minimalpool.ai.RecordedMove
 import com.minimalpool.physics.PhysicsConstants
 import kotlin.concurrent.thread
 import kotlin.math.*
@@ -38,8 +40,13 @@ class PoolTableView(
     private var spinWidgetRadius = 56f
 
     // Gameplay UI buttons
-    private val resetRect = RectF()
+    private val pauseRect = RectF()
     private val centerSpinRect = RectF()
+
+    // Pause Modal (2 buttons: BACK TO MENU, RACK)
+    private val pauseModalRect = RectF()
+    private val pauseMenuBtnRect = RectF()
+    private val pauseRackBtnRect = RectF()
 
     // Rating Mode overlay buttons
     private val showBetterRect = RectF()
@@ -50,12 +57,20 @@ class PoolTableView(
     private val playBtnRect = RectF()
     private val exitBtnRect = RectF()
 
-    // Mode Select (4 buttons) & Difficulty Select (4 buttons)
+    // Mode Select & Difficulty Select (4 buttons)
     private val modalRect = RectF()
     private val modalBtn1 = RectF()
     private val modalBtn2 = RectF()
     private val modalBtn3 = RectF()
     private val modalBtn4 = RectF()
+
+    // Summary Screen rects & scroll state
+    private val summaryListRect = RectF()
+    private val summaryRackBtn = RectF()
+    private val summaryMenuBtn = RectF()
+    private var summaryScrollY = 0f
+    private var lastTouchY = 0f
+    private var isScrollingSummary = false
 
     private var lastFrameNanos = 0L
     private var isPaused = false
@@ -67,6 +82,11 @@ class PoolTableView(
     private val tableFillPaint = Paint().apply { color = Color.parseColor("#1A1A1A") }
     private val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#E0E0E0")
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+    private val disabledRailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#444444")
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
@@ -140,12 +160,6 @@ class PoolTableView(
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.CENTER
     }
-    private val countdownPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 72f
-        typeface = Typeface.MONOSPACE
-        textAlign = Paint.Align.CENTER
-    }
     private val ratingBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 34f
@@ -156,7 +170,7 @@ class PoolTableView(
     private val frameRunnable = object : Runnable {
         override fun run() {
             val now = System.nanoTime()
-            if (!isPaused && GameSession.currentScreen == ScreenMode.GAME && lastFrameNanos != 0L) {
+            if (!isPaused && !GameSession.isPauseMenuOpen && GameSession.currentScreen == ScreenMode.GAME && lastFrameNanos != 0L) {
                 val dt = (now - lastFrameNanos) / 1_000_000_000.0
                 engine.step(dt)
                 checkPostShotEvents()
@@ -171,38 +185,65 @@ class PoolTableView(
         if (!GameSession.shotInProgress || !engine.areAllBallsStopped()) return
         GameSession.shotInProgress = false
 
-        // Ignore post-shot evaluation if we're just replaying the bot's demonstration
+        // Ignore post-shot evaluation while replaying the bot's suggested move
         if (GameSession.isViewingBetterMove) return
 
-        when (GameSession.gameMode) {
-            GameMode.VS_BOT -> {
-                if (engine.remainingObjectBalls() == 0) {
-                    GameSession.isBotTurn = false
-                    return
+        val tableCleared = engine.isTableCleared()
+
+        // Evaluate every player shot (used visibly in Rating Mode, and for End-of-Game Summary in all modes)
+        if (GameSession.lastShotWasPlayer && GameSession.preShotSnapshot != null) {
+            val before = GameSession.preShotSnapshot!!
+            val after = engine.createSnapshot()
+            val pottedCount = engine.lastShotPocketedObjectBalls
+            val scratched = engine.lastShotScratched
+            val pocketedIds = engine.lastShotPocketedIds.toList()
+            val moveNum = GameSession.moveHistory.size + 1
+
+            GameSession.postShotSnapshot = after
+            GameSession.isEvaluatingMove = true
+
+            thread {
+                val eval = PoolAI.evaluatePlayerMove(before, after, pottedCount, scratched, pocketedIds)
+                val outcomeStr = when {
+                    scratched -> "Scratch"
+                    pocketedIds.isNotEmpty() -> "Potted ${pocketedIds.joinToString(", ") { "#$it" }}"
+                    else -> "No pot"
                 }
-                val keptTurn = engine.lastShotPocketedObjectBalls > 0 && !engine.lastShotScratched
-                if (!keptTurn) {
-                    GameSession.isBotTurn = !GameSession.isBotTurn
-                }
-                if (GameSession.isBotTurn) {
-                    triggerBotTurn()
-                }
-            }
-            GameMode.RATING -> {
-                val before = GameSession.preShotSnapshot ?: return
-                GameSession.postShotSnapshot = engine.createSnapshot()
-                val afterCopy = engine.cloneForSimulation()
-                GameSession.isEvaluatingMove = true
-                thread {
-                    val eval = PoolAI.evaluatePlayerMove(before, afterCopy)
-                    post {
+                val recorded = RecordedMove(
+                    moveNumber = moveNum,
+                    rating = eval.rating,
+                    pottedIds = pocketedIds,
+                    scratched = scratched,
+                    summary = "$outcomeStr — ${eval.comment}"
+                )
+                post {
+                    GameSession.moveHistory.add(recorded)
+                    if (GameSession.gameMode == GameMode.RATING) {
                         GameSession.lastEvaluation = eval
-                        GameSession.isEvaluatingMove = false
-                        invalidate()
                     }
+                    GameSession.isEvaluatingMove = false
+                    if (tableCleared) {
+                        summaryScrollY = 0f
+                        GameSession.currentScreen = ScreenMode.SUMMARY
+                    }
+                    invalidate()
                 }
             }
-            GameMode.BASIC -> Unit
+        } else if (tableCleared) {
+            summaryScrollY = 0f
+            GameSession.currentScreen = ScreenMode.SUMMARY
+            return
+        }
+
+        // Handle VS Bot turn switching
+        if (GameSession.gameMode == GameMode.VS_BOT && !tableCleared) {
+            val keptTurn = engine.lastShotPocketedObjectBalls > 0 && !engine.lastShotScratched
+            if (!keptTurn) {
+                GameSession.isBotTurn = !GameSession.isBotTurn
+            }
+            if (GameSession.isBotTurn) {
+                triggerBotTurn()
+            }
         }
     }
 
@@ -210,7 +251,6 @@ class PoolTableView(
         if (GameSession.isBotThinking) return
         GameSession.isBotThinking = true
 
-        // If bot has ball-in-hand, place it cleanly on the head spot or a valid open spot
         if (engine.cueBallInHand) {
             val L = PhysicsConstants.TABLE_LENGTH
             val W = PhysicsConstants.TABLE_WIDTH
@@ -225,15 +265,17 @@ class PoolTableView(
         val snap = engine.createSnapshot()
         val diff = GameSession.botDifficulty
         thread {
-            Thread.sleep(650) // natural brief pause before bot strikes
+            Thread.sleep(650)
             val plan = PoolAI.chooseBotShot(snap, diff)
             post {
                 GameSession.isBotThinking = false
                 if (GameSession.currentScreen == ScreenMode.GAME &&
                     GameSession.gameMode == GameMode.VS_BOT &&
                     GameSession.isBotTurn &&
+                    !GameSession.isPauseMenuOpen &&
                     engine.areAllBallsStopped()
                 ) {
+                    GameSession.lastShotWasPlayer = false
                     GameSession.shotInProgress = true
                     engine.strikeCueBall(plan.dirX, plan.dirY, plan.power, plan.tipOffsetX, plan.tipOffsetY)
                 }
@@ -245,7 +287,9 @@ class PoolTableView(
         val before = GameSession.preShotSnapshot ?: return
         val best = GameSession.lastEvaluation?.bestShot ?: return
         GameSession.isViewingBetterMove = true
+        GameSession.isPauseMenuOpen = false
         engine.restoreSnapshot(before)
+        GameSession.lastShotWasPlayer = false
         GameSession.shotInProgress = true
         engine.strikeCueBall(best.dirX, best.dirY, best.power, best.tipOffsetX, best.tipOffsetY)
     }
@@ -286,6 +330,8 @@ class PoolTableView(
 
     private fun computeLayout(w: Int, h: Int) {
         val minDim = min(w, h).toFloat()
+        val cx = w * 0.5f
+        val cy = h * 0.5f
 
         // 1. Gameplay table layout
         if (isPortrait) {
@@ -333,26 +379,33 @@ class PoolTableView(
             spinWidgetCy + centerBtnH * 0.5f
         )
 
-        // 3. RACK button (top-right)
-        resetRect.set(w - 160f, 24f, w - 24f, 80f)
+        // 3. PAUSE button (top-right, replaces RACK)
+        pauseRect.set(w - 172f, 24f, w - 24f, 80f)
 
-        // 4. Rating Mode action buttons (bottom-left)
+        // 4. Pause Modal (2 buttons: BACK TO MENU, RACK)
+        val pModalW = (w * (if (isPortrait) 0.76f else 0.42f)).coerceIn(300f, 480f)
+        val pModalH = 310f
+        pauseModalRect.set(cx - pModalW * 0.5f, cy - pModalH * 0.5f, cx + pModalW * 0.5f, cy + pModalH * 0.5f)
+        val pPadX = 36f
+        val pBtnH = 74f
+        pauseMenuBtnRect.set(pauseModalRect.left + pPadX, pauseModalRect.top + 96f, pauseModalRect.right - pPadX, pauseModalRect.top + 96f + pBtnH)
+        pauseRackBtnRect.set(pauseModalRect.left + pPadX, pauseMenuBtnRect.bottom + 24f, pauseModalRect.right - pPadX, pauseMenuBtnRect.bottom + 24f + pBtnH)
+
+        // 5. Rating Mode action buttons (bottom-left)
         val actionBtnH = 56f
         val actionY = h - actionBtnH - 26f
         showBetterRect.set(24f, actionY, 340f, actionY + actionBtnH)
         repeatBotRect.set(24f, actionY, 210f, actionY + actionBtnH)
         returnBackRect.set(226f, actionY, 412f, actionY + actionBtnH)
 
-        // 5. Main Menu buttons
+        // 6. Main Menu buttons
         val btnW = (minDim * 0.42f).coerceIn(220f, 340f)
         val btnH = 84f
         val btnGap = 26f
-        val cx = w * 0.5f
-        val cy = h * 0.5f
         playBtnRect.set(cx - btnW * 0.5f, cy - btnH - btnGap * 0.5f, cx + btnW * 0.5f, cy - btnGap * 0.5f)
         exitBtnRect.set(cx - btnW * 0.5f, cy + btnGap * 0.5f, cx + btnW * 0.5f, cy + btnH + btnGap * 0.5f)
 
-        // 6. Modal Window (4 buttons) for Mode Select & Bot Difficulty
+        // 7. 4-Button Modal Window (Mode Select & Bot Difficulty)
         val modalW = (w * (if (isPortrait) 0.80f else 0.48f)).coerceIn(320f, 560f)
         val modalH = (h * (if (isPortrait) 0.58f else 0.82f)).coerceIn(360f, 560f)
         modalRect.set(cx - modalW * 0.5f, cy - modalH * 0.5f, cx + modalW * 0.5f, cy + modalH * 0.5f)
@@ -368,6 +421,16 @@ class PoolTableView(
         modalBtn2.set(modalRect.left + mPadX, modalBtn1.bottom + mBtnGap, modalRect.right - mPadX, modalBtn1.bottom + mBtnGap + mBtnH)
         modalBtn3.set(modalRect.left + mPadX, modalBtn2.bottom + mBtnGap, modalRect.right - mPadX, modalBtn2.bottom + mBtnGap + mBtnH)
         modalBtn4.set(modalRect.left + mPadX, modalBtn3.bottom + mBtnGap, modalRect.right - mPadX, modalBtn3.bottom + mBtnGap + mBtnH)
+
+        // 8. End-of-Game Summary layout
+        val sPadX = w * 0.06f
+        val listTop = if (isPortrait) 275f else 225f
+        val listBottom = h - 110f
+        summaryListRect.set(sPadX, listTop, w - sPadX, listBottom.coerceAtLeast(listTop + 100f))
+
+        val sBtnW = ((w - sPadX * 2f - 24f) * 0.5f).coerceAtMost(280f)
+        summaryRackBtn.set(cx - sBtnW - 12f, h - 86f, cx - 12f, h - 24f)
+        summaryMenuBtn.set(cx + 12f, h - 86f, cx + sBtnW + 12f, h - 24f)
     }
 
     private fun toScreenX(tx: Double, ty: Double): Float {
@@ -414,7 +477,13 @@ class PoolTableView(
                     b4 = "BACK"
                 )
             }
-            ScreenMode.GAME -> drawGame(canvas)
+            ScreenMode.GAME -> {
+                drawGame(canvas)
+                if (GameSession.isPauseMenuOpen) {
+                    drawPauseModal(canvas)
+                }
+            }
+            ScreenMode.SUMMARY -> drawSummaryScreen(canvas)
         }
     }
 
@@ -440,6 +509,8 @@ class PoolTableView(
             canvas.drawText(versionText, leftX, titleY + 46f, smallTextPaint)
         }
 
+        textPaint.color = Color.parseColor("#E0E0E0")
+        textPaint.textAlign = Paint.Align.CENTER
         canvas.drawRoundRect(playBtnRect, 10f, 10f, railPaint)
         canvas.drawText("PLAY", playBtnRect.centerX(), playBtnRect.centerY() + 11f, textPaint)
 
@@ -459,6 +530,7 @@ class PoolTableView(
         canvas.drawRoundRect(modalRect, 14f, 14f, modalBgPaint)
         canvas.drawRoundRect(modalRect, 14f, 14f, railPaint)
 
+        textPaint.color = Color.parseColor("#E0E0E0")
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(title, modalRect.centerX(), modalRect.top + 54f, textPaint)
 
@@ -473,6 +545,115 @@ class PoolTableView(
         smallTextPaint.textAlign = Paint.Align.CENTER
         smallTextPaint.color = Color.parseColor("#E0E0E0")
         canvas.drawText(label, rect.centerX(), rect.centerY() + 8f, smallTextPaint)
+    }
+
+    private fun drawPauseModal(canvas: Canvas) {
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+        canvas.drawRoundRect(pauseModalRect, 14f, 14f, modalBgPaint)
+        canvas.drawRoundRect(pauseModalRect, 14f, 14f, railPaint)
+
+        textPaint.color = Color.WHITE
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("PAUSED", pauseModalRect.centerX(), pauseModalRect.top + 58f, textPaint)
+
+        drawModalButton(canvas, pauseMenuBtnRect, "BACK TO MENU")
+        drawModalButton(canvas, pauseRackBtnRect, "RACK")
+    }
+
+    private fun drawSummaryScreen(canvas: Canvas) {
+        val history = GameSession.moveHistory
+        val totalMoves = history.size
+        val totalPotted = history.sumOf { it.pottedIds.size }
+        val totalScratches = history.count { it.scratched }
+        val avgAccuracy = if (totalMoves > 0) {
+            history.sumOf { it.rating.accuracyPoints } / totalMoves
+        } else 100
+
+        val bestCount = history.count { it.rating == MoveRating.BEST }
+        val goodCount = history.count { it.rating == MoveRating.GOOD }
+        val inaccCount = history.count { it.rating == MoveRating.INACCURACY }
+        val mistCount = history.count { it.rating == MoveRating.MISTAKE }
+        val blundCount = history.count { it.rating == MoveRating.BLUNDER }
+
+        // Title
+        titlePaint.textAlign = Paint.Align.CENTER
+        titlePaint.textSize = if (isPortrait) 52f else 44f
+        canvas.drawText("TABLE CLEARED", width * 0.5f, 68f, titlePaint)
+
+        // Overall stats line
+        smallTextPaint.textAlign = Paint.Align.CENTER
+        smallTextPaint.color = Color.parseColor("#E0E0E0")
+        val statsLine = "SHOTS: $totalMoves   POTS: $totalPotted   SCRATCHES: $totalScratches   ACCURACY: $avgAccuracy%"
+        canvas.drawText(statsLine, width * 0.5f, 118f, smallTextPaint)
+
+        // Rating breakdown counts
+        val countsY = 162f
+        val breakdown = "BEST:$bestCount  GOOD:$goodCount  INACC:$inaccCount  MIST:$mistCount  BLUND:$blundCount"
+        smallTextPaint.color = Color.parseColor("#AAAAAA")
+        canvas.drawText(breakdown, width * 0.5f, countsY, smallTextPaint)
+
+        // Header above list
+        smallTextPaint.textAlign = Paint.Align.LEFT
+        smallTextPaint.color = Color.parseColor("#888888")
+        canvas.drawText("MOVE RANKINGS (SCROLL)", summaryListRect.left, summaryListRect.top - 14f, smallTextPaint)
+
+        // Scrollable Move List container
+        canvas.drawRoundRect(summaryListRect, 10f, 10f, tableFillPaint)
+        canvas.drawRoundRect(summaryListRect, 10f, 10f, railPaint)
+
+        canvas.save()
+        canvas.clipRect(
+            summaryListRect.left + 8f,
+            summaryListRect.top + 8f,
+            summaryListRect.right - 8f,
+            summaryListRect.bottom - 8f
+        )
+
+        val rowH = 56f
+        val maxScroll = max(0f, history.size * rowH - (summaryListRect.height() - 24f))
+        summaryScrollY = summaryScrollY.coerceIn(0f, maxScroll)
+
+        if (history.isEmpty()) {
+            smallTextPaint.textAlign = Paint.Align.CENTER
+            smallTextPaint.color = Color.parseColor("#888888")
+            canvas.drawText("No player moves recorded.", summaryListRect.centerX(), summaryListRect.centerY(), smallTextPaint)
+        } else {
+            for (i in history.indices) {
+                val m = history[i]
+                val y = summaryListRect.top + 42f + i * rowH - summaryScrollY
+                if (y < summaryListRect.top - rowH || y > summaryListRect.bottom + rowH) continue
+
+                // Move number
+                smallTextPaint.textAlign = Paint.Align.LEFT
+                smallTextPaint.color = Color.parseColor("#888888")
+                canvas.drawText("#${m.moveNumber}", summaryListRect.left + 20f, y, smallTextPaint)
+
+                // Colored Rating Badge
+                smallTextPaint.color = Color.parseColor(m.rating.colorHex)
+                canvas.drawText(m.rating.label, summaryListRect.left + 90f, y, smallTextPaint)
+
+                // Summary text
+                smallTextPaint.color = Color.parseColor("#CCCCCC")
+                canvas.drawText(m.summary, summaryListRect.left + 265f, y, smallTextPaint)
+
+                // Divider line
+                canvas.drawLine(
+                    summaryListRect.left + 16f, y + 16f,
+                    summaryListRect.right - 16f, y + 16f,
+                    subtleLinePaint
+                )
+            }
+        }
+        canvas.restore()
+
+        // Bottom buttons: RACK & MENU
+        textPaint.color = Color.parseColor("#E0E0E0")
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawRoundRect(summaryRackBtn, 10f, 10f, railPaint)
+        canvas.drawText("RACK", summaryRackBtn.centerX(), summaryRackBtn.centerY() + 10f, textPaint)
+
+        canvas.drawRoundRect(summaryMenuBtn, 10f, 10f, railPaint)
+        canvas.drawText("MENU", summaryMenuBtn.centerX(), summaryMenuBtn.centerY() + 10f, textPaint)
     }
 
     private fun drawGame(canvas: Canvas) {
@@ -551,19 +732,18 @@ class PoolTableView(
         smallTextPaint.color = Color.parseColor("#E0E0E0")
         canvas.drawText("CENTER", centerSpinRect.centerX(), centerSpinRect.centerY() + 8f, smallTextPaint)
 
-        // RACK button (top-right)
-        canvas.drawRoundRect(resetRect, 8f, 8f, railPaint)
+        // PAUSE button (top-right; inactive & dimmed while rewatching suggested move)
+        val pauseDisabled = GameSession.isViewingBetterMove
+        canvas.drawRoundRect(pauseRect, 8f, 8f, if (pauseDisabled) disabledRailPaint else railPaint)
         textPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("RACK", resetRect.centerX(), resetRect.centerY() + 10f, textPaint)
+        textPaint.color = if (pauseDisabled) Color.parseColor("#444444") else Color.parseColor("#E0E0E0")
+        canvas.drawText("PAUSE", pauseRect.centerX(), pauseRect.centerY() + 10f, textPaint)
 
-        // Top-left mode & turn/rating HUD
+        // Mode HUD
         drawModeHud(canvas)
 
-        // Auto-rack countdown or Ball-in-hand banner
-        if (engine.autoRackCountdown >= 0.0) {
-            val sec = ceil(engine.autoRackCountdown).toInt().coerceAtLeast(1)
-            canvas.drawText("RACKING IN $sec", width * 0.5f, height * 0.5f, countdownPaint)
-        } else if (engine.cueBallInHand && !GameSession.isBotTurn) {
+        if (engine.cueBallInHand && !GameSession.isBotTurn) {
+            textPaint.color = Color.parseColor("#E0E0E0")
             canvas.drawText("BALL IN HAND", width * 0.5f, 60f, textPaint)
         }
     }
@@ -644,10 +824,11 @@ class PoolTableView(
     private fun canPlayerShoot(): Boolean {
         return engine.areAllBallsStopped() &&
             !engine.cueBallInHand &&
-            engine.autoRackCountdown < 0.0 &&
+            !engine.isTableCleared() &&
             !GameSession.isBotTurn &&
             !GameSession.isBotThinking &&
-            !GameSession.isViewingBetterMove
+            !GameSession.isViewingBetterMove &&
+            !GameSession.isPauseMenuOpen
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -716,16 +897,84 @@ class PoolTableView(
                 return true
             }
 
+            ScreenMode.SUMMARY -> return handleSummaryTouch(event, x, y)
+
             ScreenMode.GAME -> return handleGameTouch(event, x, y)
         }
     }
 
-    private fun handleGameTouch(event: MotionEvent, x: Float, y: Float): Boolean {
+    private fun handleSummaryTouch(event: MotionEvent, x: Float, y: Float): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                if (resetRect.contains(x, y)) {
-                    GameSession.startNewGame(GameSession.gameMode, GameSession.botDifficulty)
-                    isAiming = false
+                if (summaryListRect.contains(x, y)) {
+                    isScrollingSummary = true
+                    lastTouchY = y
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (isScrollingSummary) {
+                    val dy = lastTouchY - y
+                    summaryScrollY += dy
+                    lastTouchY = y
+                    invalidate()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (isScrollingSummary) {
+                    isScrollingSummary = false
+                    return true
+                }
+                when {
+                    summaryRackBtn.contains(x, y) -> {
+                        GameSession.startNewGame(GameSession.gameMode, GameSession.botDifficulty)
+                        invalidate()
+                    }
+                    summaryMenuBtn.contains(x, y) -> {
+                        GameSession.currentScreen = ScreenMode.MENU
+                        invalidate()
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    private fun handleGameTouch(event: MotionEvent, x: Float, y: Float): Boolean {
+        // Handle Pause Modal touches first
+        if (GameSession.isPauseMenuOpen) {
+            if (event.action == MotionEvent.ACTION_UP) {
+                when {
+                    pauseMenuBtnRect.contains(x, y) -> {
+                        GameSession.isPauseMenuOpen = false
+                        GameSession.currentScreen = ScreenMode.MENU
+                        invalidate()
+                    }
+                    pauseRackBtnRect.contains(x, y) -> {
+                        GameSession.startNewGame(GameSession.gameMode, GameSession.botDifficulty)
+                        invalidate()
+                    }
+                    !pauseModalRect.contains(x, y) -> {
+                        // Tapping outside pause modal resumes game
+                        GameSession.isPauseMenuOpen = false
+                        lastFrameNanos = System.nanoTime()
+                        invalidate()
+                    }
+                }
+            }
+            return true
+        }
+
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                // PAUSE button (inactive while rewatching suggested move)
+                if (pauseRect.contains(x, y)) {
+                    if (!GameSession.isViewingBetterMove) {
+                        GameSession.isPauseMenuOpen = true
+                        isAiming = false
+                        invalidate()
+                    }
                     return true
                 }
 
@@ -799,10 +1048,11 @@ class PoolTableView(
                 }
                 if (isAiming) {
                     if (shotPower > 0.04f && canPlayerShoot()) {
+                        GameSession.preShotSnapshot = engine.createSnapshot()
                         if (GameSession.gameMode == GameMode.RATING) {
-                            GameSession.preShotSnapshot = engine.createSnapshot()
                             GameSession.lastEvaluation = null
                         }
+                        GameSession.lastShotWasPlayer = true
                         GameSession.shotInProgress = true
                         engine.strikeCueBall(
                             dirX = cos(aimAngle),

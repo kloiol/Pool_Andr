@@ -25,6 +25,15 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when (GameSession.currentScreen) {
                     ScreenMode.GAME -> {
+                        if (GameSession.isPauseMenuOpen) {
+                            GameSession.isPauseMenuOpen = false
+                            poolView.invalidate()
+                        } else if (!GameSession.isViewingBetterMove) {
+                            GameSession.isPauseMenuOpen = true
+                            poolView.invalidate()
+                        }
+                    }
+                    ScreenMode.SUMMARY -> {
                         GameSession.currentScreen = ScreenMode.MENU
                         poolView.invalidate()
                     }

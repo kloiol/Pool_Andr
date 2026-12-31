@@ -3,8 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val appVersionName: String = project.findProperty("appVersionName") as String? ?: "V3.1"
-val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 100
+val appVersionName: String = project.findProperty("appVersionName") as String? ?: "V4.0"
+val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 200
 
 android {
     namespace = "com.minimalpool"
