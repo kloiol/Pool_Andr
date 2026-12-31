@@ -4,6 +4,11 @@ import kotlin.math.*
 
 data class Pocket(val x: Double, val y: Double, val radius: Double)
 
+data class TableSnapshot(
+    val balls: List<Ball>,
+    val cueBallInHand: Boolean
+)
+
 class PoolPhysicsEngine {
 
     val balls = mutableListOf<Ball>()
@@ -19,12 +24,39 @@ class PoolPhysicsEngine {
     var cueBallInHand: Boolean = false
         private set
 
-    // Auto-rack countdown when all 15 object balls are pocketed
     var autoRackCountdown: Double = -1.0
+        private set
+
+    // Shot outcome tracking (reset on each strike)
+    var lastShotPocketedObjectBalls: Int = 0
+        private set
+    var lastShotScratched: Boolean = false
         private set
 
     init {
         resetRack()
+    }
+
+    fun createSnapshot(): TableSnapshot {
+        return TableSnapshot(
+            balls = balls.map { it.deepCopy() },
+            cueBallInHand = cueBallInHand
+        )
+    }
+
+    fun restoreSnapshot(snapshot: TableSnapshot) {
+        balls.clear()
+        balls.addAll(snapshot.balls.map { it.deepCopy() })
+        cueBallInHand = snapshot.cueBallInHand
+        autoRackCountdown = -1.0
+        lastShotPocketedObjectBalls = 0
+        lastShotScratched = false
+    }
+
+    fun cloneForSimulation(): PoolPhysicsEngine {
+        val copy = PoolPhysicsEngine()
+        copy.restoreSnapshot(createSnapshot())
+        return copy
     }
 
     fun cueBall(): Ball = balls.first { it.isCueBall }
@@ -41,6 +73,8 @@ class PoolPhysicsEngine {
         balls.clear()
         cueBallInHand = false
         autoRackCountdown = -1.0
+        lastShotPocketedObjectBalls = 0
+        lastShotScratched = false
 
         val L = PhysicsConstants.TABLE_LENGTH
         val W = PhysicsConstants.TABLE_WIDTH
@@ -87,20 +121,25 @@ class PoolPhysicsEngine {
         }
     }
 
+    fun isValidCueBallPosition(x: Double, y: Double): Boolean {
+        val R = PhysicsConstants.BALL_RADIUS
+        if (x < R * 1.05 || x > PhysicsConstants.TABLE_LENGTH - R * 1.05) return false
+        if (y < R * 1.05 || y > PhysicsConstants.TABLE_WIDTH - R * 1.05) return false
+        for (b in balls) {
+            if (!b.isCueBall && !b.isPocketed) {
+                val dx = x - b.pos.x
+                val dy = y - b.pos.y
+                if (dx * dx + dy * dy < (2.05 * R) * (2.05 * R)) return false
+            }
+        }
+        return true
+    }
+
     fun placeCueBall(x: Double, y: Double) {
         val R = PhysicsConstants.BALL_RADIUS
         val clampedX = x.coerceIn(R * 1.05, PhysicsConstants.TABLE_LENGTH - R * 1.05)
         val clampedY = y.coerceIn(R * 1.05, PhysicsConstants.TABLE_WIDTH - R * 1.05)
-
-        for (b in balls) {
-            if (!b.isCueBall && !b.isPocketed) {
-                val dx = clampedX - b.pos.x
-                val dy = clampedY - b.pos.y
-                if (dx * dx + dy * dy < (2.02 * R) * (2.02 * R)) {
-                    return
-                }
-            }
-        }
+        if (!isValidCueBallPosition(clampedX, clampedY)) return
 
         val cb = cueBall()
         cb.pos.set(clampedX, clampedY, 0.0)
@@ -127,6 +166,9 @@ class PoolPhysicsEngine {
         if (dirLen < 1e-6) return
         val ux = dirX / dirLen
         val uy = dirY / dirLen
+
+        lastShotPocketedObjectBalls = 0
+        lastShotScratched = false
 
         val R = PhysicsConstants.BALL_RADIUS
         val m = PhysicsConstants.BALL_MASS
@@ -169,6 +211,24 @@ class PoolPhysicsEngine {
         cb.state = MotionState.SLIDING
     }
 
+    /**
+     * Fast headless simulation used by the AI engine to evaluate candidate shots.
+     */
+    fun simulateUntilStopped(maxSeconds: Double = 8.0) {
+        val dt = 1.0 / 60.0
+        var elapsed = 0.0
+        while (!areAllBallsStopped() && elapsed < maxSeconds) {
+            val subDt = dt / 8
+            for (s in 0 until 8) {
+                integrateMotion(subDt)
+                resolveCushionCollisions()
+                resolveBallCollisions()
+                checkPockets()
+            }
+            elapsed += dt
+        }
+    }
+
     fun step(dt: Double) {
         val clampedDt = dt.coerceAtMost(0.05)
         val subDt = clampedDt / PhysicsConstants.SUBSTEPS
@@ -180,7 +240,6 @@ class PoolPhysicsEngine {
             checkPockets()
         }
 
-        // Check if all object balls are cleared -> start 3-second auto-rack countdown
         if (remainingObjectBalls() == 0 && areAllBallsStopped()) {
             if (autoRackCountdown < 0.0) {
                 autoRackCountdown = 3.0
@@ -441,6 +500,11 @@ class PoolPhysicsEngine {
                 if (dx * dx + dy * dy < p.radius * p.radius) {
                     b.isPocketed = true
                     b.stop()
+                    if (b.isCueBall) {
+                        lastShotScratched = true
+                    } else {
+                        lastShotPocketedObjectBalls++
+                    }
                     break
                 }
             }

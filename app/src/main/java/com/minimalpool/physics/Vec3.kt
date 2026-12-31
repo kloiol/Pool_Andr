@@ -7,6 +7,8 @@ data class Vec3(
     var y: Double = 0.0,
     var z: Double = 0.0
 ) {
+    fun copyOf(): Vec3 = Vec3(x, y, z)
+
     fun set(nx: Double, ny: Double, nz: Double) {
         x = nx; y = ny; z = nz
     }
